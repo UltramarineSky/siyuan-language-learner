@@ -1,0 +1,80 @@
+/* 全局样式入口 */
+@use "./ui/themes/light";
+@use "./ui/themes/dark";
+
+/* 默认主题（未设置属性时使用亮色） */
+:root {
+    --ll-status-unknown: rgba(173, 216, 230, 0.45);
+    --ll-status-1: rgba(245, 183, 177, 0.45);
+    --ll-status-2: rgba(249, 231, 159, 0.45);
+    --ll-status-3: rgba(171, 235, 198, 0.45);
+    --ll-status-4: rgba(174, 214, 241, 0.45);
+    --ll-status-5: rgba(210, 180, 222, 0.45);
+    --ll-status-ignored: transparent;
+    --ll-status-wellknown: transparent;
+
+    --ll-word-hover-bg: rgba(66, 133, 244, 0.12);
+    --ll-word-selected-bg: rgba(66, 133, 244, 0.20);
+    --ll-word-selected-border: #4285f4;
+}
+
+/* 词条 span 基础样式 */
+.ll-word {
+    cursor: pointer;
+    border-radius: 2px;
+    transition: background-color 0.15s ease;
+
+    &:hover {
+        background-color: var(--ll-word-hover-bg);
+    }
+
+    &--selected {
+        background-color: var(--ll-word-selected-bg);
+        outline: 1px solid var(--ll-word-selected-border);
+        outline-offset: -1px;
+    }
+
+    /* 状态着色 */
+    &--status-0 { background-color: var(--ll-status-unknown); }
+    &--status-1 { background-color: var(--ll-status-1); }
+    &--status-2 { background-color: var(--ll-status-2); }
+    &--status-3 { background-color: var(--ll-status-3); }
+    &--status-4 { background-color: var(--ll-status-4); }
+    &--status-5 { background-color: var(--ll-status-5); }
+    &--status-98 { background-color: var(--ll-status-ignored); }
+    &--status-99 { background-color: var(--ll-status-wellknown); }
+}
+
+/* CSS Custom Highlight API 样式（用于 ScopeHighlighter） */
+::highlight(ll-status-0) {
+    background-color: var(--ll-status-unknown);
+}
+
+::highlight(ll-status-1) {
+    background-color: var(--ll-status-1);
+}
+
+::highlight(ll-status-2) {
+    background-color: var(--ll-status-2);
+}
+
+::highlight(ll-status-3) {
+    background-color: var(--ll-status-3);
+}
+
+::highlight(ll-status-4) {
+    background-color: var(--ll-status-4);
+}
+
+::highlight(ll-status-5) {
+    background-color: var(--ll-status-5);
+}
+
+/* 阅读区域排版 */
+.ll-paragraph {
+    margin-bottom: 1em;
+}
+
+.ll-sentence {
+    /* 句子边界，用于上下文提取的视觉标记 */
+}

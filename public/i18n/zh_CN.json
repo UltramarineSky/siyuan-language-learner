@@ -1,0 +1,22 @@
+{
+    "pluginName": "语言学习",
+    "settings": "设置",
+    "openLearner": "打开学习中心",
+    "startReading": "开始阅读",
+    "back": "返回",
+    "pasteHint": "粘贴或输入待学习的文本",
+    "dictPanel": "词典面板",
+    "general": "常规",
+    "language": "语言",
+    "theme": "主题",
+    "status": {
+        "unknown": "未知",
+        "learning1": "学习中 1",
+        "learning2": "学习中 2",
+        "learning3": "学习中 3",
+        "learning4": "学习中 4",
+        "learning5": "学习中 5",
+        "ignored": "忽略",
+        "wellKnown": "已掌握"
+    }
+}

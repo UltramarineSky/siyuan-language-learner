@@ -1,0 +1,24 @@
+/* 亮色主题 — 状态颜色与基础变量 */
+body[data-ll-theme="light"] {
+    /* 词条状态颜色 */
+    --ll-status-unknown: rgba(173, 216, 230, 0.45);
+    --ll-status-1: rgba(245, 183, 177, 0.45);
+    --ll-status-2: rgba(249, 231, 159, 0.45);
+    --ll-status-3: rgba(171, 235, 198, 0.45);
+    --ll-status-4: rgba(174, 214, 241, 0.45);
+    --ll-status-5: rgba(210, 180, 222, 0.45);
+    --ll-status-ignored: transparent;
+    --ll-status-wellknown: transparent;
+
+    /* 交互状态 */
+    --ll-word-hover-bg: rgba(66, 133, 244, 0.12);
+    --ll-word-selected-bg: rgba(66, 133, 244, 0.20);
+    --ll-word-selected-border: #4285f4;
+
+    /* 布局 */
+    --ll-bg-primary: var(--b3-theme-background);
+    --ll-bg-secondary: var(--b3-theme-surface);
+    --ll-text-primary: var(--b3-theme-on-background);
+    --ll-text-secondary: var(--b3-theme-on-surface);
+    --ll-border: var(--b3-border-color);
+}

@@ -1,0 +1,22 @@
+{
+    "pluginName": "Language Learner",
+    "settings": "Settings",
+    "openLearner": "Open Learning Center",
+    "startReading": "Start Reading",
+    "back": "Back",
+    "pasteHint": "Paste or type text to learn",
+    "dictPanel": "Dictionary Panel",
+    "general": "General",
+    "language": "Language",
+    "theme": "Theme",
+    "status": {
+        "unknown": "Unknown",
+        "learning1": "Learning 1",
+        "learning2": "Learning 2",
+        "learning3": "Learning 3",
+        "learning4": "Learning 4",
+        "learning5": "Learning 5",
+        "ignored": "Ignored",
+        "wellKnown": "Well Known"
+    }
+}

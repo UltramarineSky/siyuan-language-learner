@@ -1,0 +1,43 @@
+{
+  "name": "siyuan-language-learner",
+  "author": "",
+  "url": "",
+  "version": "0.1.0",
+  "minAppVersion": "3.2.1",
+  "backends": [
+    "windows",
+    "linux",
+    "darwin",
+    "docker"
+  ],
+  "frontends": [
+    "desktop",
+    "browser-desktop",
+    "desktop-window"
+  ],
+  "displayName": {
+    "default": "Language Learner",
+    "zh_CN": "语言学习"
+  },
+  "description": {
+    "default": "Multi-language learning plugin for SiYuan — read, recognize words, mark status, review",
+    "zh_CN": "思源笔记多语言学习插件 — 阅读、识词、标记、复习"
+  },
+  "readme": {
+    "default": "README.md",
+    "zh_CN": "README_zh_CN.md"
+  },
+  "funding": {
+    "openCollective": "",
+    "patreon": "",
+    "github": "",
+    "custom": []
+  },
+  "keywords": [
+    "language-learning",
+    "vocabulary",
+    "reading",
+    "语言学习",
+    "词汇"
+  ]
+}
