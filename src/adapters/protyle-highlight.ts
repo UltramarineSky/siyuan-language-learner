@@ -16,6 +16,8 @@ import { termRepository } from "@/adapters/repositories/term-repository";
 import { TermStatus, needsHighlight } from "@/core/models/term";
 import { parserRegistry } from "@/core/parse/registry";
 
+const BLOCK_SELECTOR = "[data-node-id]";
+
 /** 高亮名称前缀 */
 const HL_PREFIX = "ll-status-";
 /** 分块大小（每批处理的文本节点数） */
@@ -28,6 +30,72 @@ const MUTATION_THROTTLE = 100;
 /** 轻量词条缓存项（仅存状态） */
 interface TermCacheEntry {
     status: TermStatus;
+}
+
+export interface HighlightExcludeConfig {
+    excludeTitle: boolean;
+    excludeAttributes: boolean;
+    excludeBreadcrumb: boolean;
+    excludeInlineCode: boolean;
+    excludeCodeBlocks: boolean;
+    excludeMath: boolean;
+    excludeMermaidRender: boolean;
+}
+
+export interface HighlightColorConfig {
+    unknown: string;
+    learning1: string;
+    learning2: string;
+    learning3: string;
+    learning4: string;
+    learning5: string;
+    wellKnown: string;
+    ignored: string;
+}
+
+export const DEFAULT_HIGHLIGHT_EXCLUDE_CONFIG: HighlightExcludeConfig = {
+    excludeTitle: false,
+    excludeAttributes: false,
+    excludeBreadcrumb: false,
+    excludeInlineCode: true,
+    excludeCodeBlocks: true,
+    excludeMath: true,
+    excludeMermaidRender: true,
+};
+
+export const DEFAULT_HIGHLIGHT_COLOR_CONFIG: HighlightColorConfig = {
+    unknown: "rgba(173, 216, 230, 0.45)",
+    learning1: "rgba(245, 183, 177, 0.45)",
+    learning2: "rgba(249, 231, 159, 0.45)",
+    learning3: "rgba(171, 235, 198, 0.45)",
+    learning4: "rgba(174, 214, 241, 0.45)",
+    learning5: "rgba(210, 180, 222, 0.45)",
+    wellKnown: "transparent",
+    ignored: "transparent",
+};
+
+let highlightExcludeConfig: HighlightExcludeConfig = { ...DEFAULT_HIGHLIGHT_EXCLUDE_CONFIG };
+let highlightColorConfig: HighlightColorConfig = { ...DEFAULT_HIGHLIGHT_COLOR_CONFIG };
+
+export function setHighlightExcludeConfig(config: HighlightExcludeConfig): void {
+    highlightExcludeConfig = { ...config };
+}
+
+export function setHighlightColorConfig(config: HighlightColorConfig): void {
+    highlightColorConfig = { ...config };
+    applyHighlightColors(highlightColorConfig);
+}
+
+function applyHighlightColors(config: HighlightColorConfig): void {
+    const root = document.documentElement;
+    root.style.setProperty("--ll-status-unknown", config.unknown);
+    root.style.setProperty("--ll-status-1", config.learning1);
+    root.style.setProperty("--ll-status-2", config.learning2);
+    root.style.setProperty("--ll-status-3", config.learning3);
+    root.style.setProperty("--ll-status-4", config.learning4);
+    root.style.setProperty("--ll-status-5", config.learning5);
+    root.style.setProperty("--ll-status-wellknown", config.wellKnown);
+    root.style.setProperty("--ll-status-ignored", config.ignored);
 }
 
 /**
@@ -46,11 +114,17 @@ export class ScopeHighlighter {
     /** 节流定时器 */
     private mutationTimer: number | null = null;
 
+    /** Mutation 收集队列（debounce 批处理） */
+    private pendingMutations: MutationRecord[] = [];
+
     /** 轻量词条缓存 {textLc: {status}} */
     private termCache = new Map<string, TermCacheEntry>();
 
     /** 当前高亮的容器元素 */
     private currentContainer: HTMLElement | null = null;
+
+    /** 当前允许高亮的块集合；为空表示不限制 */
+    private allowedBlocks: Set<HTMLElement> | null = null;
 
     /** 已处理的块 ID 集合（防止重复处理） */
     private processedBlocks = new WeakSet<Element>();
@@ -83,8 +157,11 @@ export class ScopeHighlighter {
         this.initIntersectionObserver();
 
         /* 注册所有内容块 */
-        const blocks = contentEl.querySelectorAll("[data-node-id]");
+        const blocks = contentEl.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
         blocks.forEach(block => {
+            if (this.allowedBlocks && !this.allowedBlocks.has(block)) {
+                return;
+            }
             if (this.intersectionObserver) {
                 this.intersectionObserver.observe(block);
             }
@@ -116,8 +193,36 @@ export class ScopeHighlighter {
 
         /* 清除缓存 */
         this.termCache.clear();
+        this.allowedBlocks = null;
         this.processedBlocks = new WeakSet();
         this.currentContainer = null;
+    }
+
+    setActiveBlocks(blocks: Iterable<HTMLElement> | null): void {
+        this.allowedBlocks = blocks ? new Set(blocks) : null;
+        if (!this.currentContainer) return;
+
+        if (this.allowedBlocks === null) {
+            const allBlocks = this.currentContainer.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
+            allBlocks.forEach((block) => {
+                if (this.intersectionObserver) {
+                    this.intersectionObserver.observe(block);
+                }
+            });
+            return;
+        }
+
+        const allBlocks = this.currentContainer.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
+        allBlocks.forEach((block) => {
+            if (this.allowedBlocks?.has(block)) {
+                this.intersectionObserver?.observe(block);
+                this.processedBlocks.delete(block);
+                this.processBlock(block);
+                return;
+            }
+            this.intersectionObserver?.unobserve(block);
+            this.clearBlockHighlights(block);
+        });
     }
 
     /**
@@ -131,15 +236,28 @@ export class ScopeHighlighter {
      * 加载词条状态缓存
      */
     private async loadTermCache(languages: Language[]): Promise<void> {
-        this.termCache.clear();
+        const newCache = new Map<string, TermCacheEntry>();
 
         for (const lang of languages) {
             const terms = await termRepository.getAllByLanguage(lang.id!);
             for (const term of terms) {
-                this.termCache.set(term.textLc, { status: term.status });
+                const existing = this.termCache.get(term.textLc);
+                if (existing && existing.status >= TermStatus.LEARNING_1 && existing.status <= TermStatus.LEARNING_5
+                    && (term.status === undefined || term.status === TermStatus.UNKNOWN)) {
+                    newCache.set(term.textLc, existing);
+                } else {
+                    newCache.set(term.textLc, { status: term.status });
+                }
             }
         }
 
+        for (const [key, entry] of this.termCache) {
+            if (!newCache.has(key) && entry.status >= TermStatus.LEARNING_1 && entry.status <= TermStatus.LEARNING_5) {
+                newCache.set(key, entry);
+            }
+        }
+
+        this.termCache = newCache;
         console.log(`[ScopeHighlighter] 加载了 ${this.termCache.size} 个词条状态`);
     }
 
@@ -174,9 +292,11 @@ export class ScopeHighlighter {
         this.intersectionObserver = new IntersectionObserver(
             (entries) => {
                 for (const entry of entries) {
+                    if (!(entry.target instanceof HTMLElement)) continue;
+                    if (this.allowedBlocks && !this.allowedBlocks.has(entry.target)) continue;
                     if (entry.isIntersecting && !this.processedBlocks.has(entry.target)) {
                         /* 可见且未处理的块，立即处理 */
-                        this.processBlock(entry.target as HTMLElement);
+                        this.processBlock(entry.target);
                         this.processedBlocks.add(entry.target);
                     }
                 }
@@ -196,11 +316,15 @@ export class ScopeHighlighter {
         if (!this.currentContainer) return;
 
         this.mutationObserver = new MutationObserver((mutations) => {
-            /* 节流：100ms 内只处理一次 */
-            if (this.mutationTimer !== null) return;
+            this.pendingMutations.push(...mutations);
+
+            if (this.mutationTimer !== null) {
+                clearTimeout(this.mutationTimer);
+            }
 
             this.mutationTimer = window.setTimeout(() => {
-                this.handleMutations(mutations);
+                const collected = this.pendingMutations.splice(0);
+                this.handleMutations(collected);
                 this.mutationTimer = null;
             }, MUTATION_THROTTLE);
         });
@@ -235,6 +359,10 @@ export class ScopeHighlighter {
         affectedBlocks.forEach(block => {
             /* 清除该块的旧高亮 */
             this.clearBlockHighlights(block);
+            /* 沉浸式窗口外的块不再重建高亮 */
+            if (this.allowedBlocks && !this.allowedBlocks.has(block)) {
+                return;
+            }
             /* 重新处理 */
             this.processBlock(block);
         });
@@ -244,11 +372,16 @@ export class ScopeHighlighter {
      * 清除指定块的高亮
      */
     private clearBlockHighlights(block: HTMLElement): void {
-        /* 遍历所有 Highlight 对象，移除该块内的 Range */
         this.highlights.forEach(highlight => {
-            /* 注意：Highlight 没有直接的 "移除特定 Range" 方法 */
-            /* 我们需要重建整个 Highlight（性能考虑：仅在必要时） */
-            /* 这里采用简化策略：标记块为未处理，下次重新处理 */
+            const toRemove: AbstractRange[] = [];
+            highlight.forEach((range: AbstractRange) => {
+                if (range instanceof Range && block.contains(range.startContainer)) {
+                    toRemove.push(range);
+                }
+            });
+            for (const range of toRemove) {
+                highlight.delete(range);
+            }
         });
 
         this.processedBlocks.delete(block);
@@ -258,6 +391,10 @@ export class ScopeHighlighter {
      * 处理单个块
      */
     private processBlock(block: HTMLElement): void {
+        if (this.allowedBlocks && !this.allowedBlocks.has(block)) {
+            return;
+        }
+
         const textNodes = this.collectTextNodes(block);
         if (textNodes.length === 0) return;
 
@@ -273,17 +410,11 @@ export class ScopeHighlighter {
             container,
             NodeFilter.SHOW_TEXT,
             {
-                acceptNode(node: Text): number {
+                acceptNode: (node: Text): number => {
                     const parent = node.parentElement;
                     if (!parent) return NodeFilter.FILTER_REJECT;
 
-                    /* 跳过代码块、已标记的节点 */
-                    if (parent.closest("code, pre, .protyle-action")) {
-                        return NodeFilter.FILTER_REJECT;
-                    }
-
-                    /* 跳过空白节点 */
-                    if (!node.textContent?.trim()) {
+                    if (this.shouldExcludeNode(parent, node.textContent)) {
                         return NodeFilter.FILTER_REJECT;
                     }
 
@@ -377,6 +508,31 @@ export class ScopeHighlighter {
         return null;
     }
 
+    updateTermStatus(textLc: string, newStatus: TermStatus): void {
+        this.termCache.set(textLc, { status: newStatus });
+        this.migrateRangesForTerm(textLc, newStatus);
+    }
+
+    private migrateRangesForTerm(textLc: string, newStatus: TermStatus): void {
+        const rangesToMigrate: AbstractRange[] = [];
+        this.highlights.forEach(highlight => {
+            highlight.forEach((range: AbstractRange) => {
+                const rangeText = range.toString();
+                if (rangeText.toLowerCase() === textLc) {
+                    rangesToMigrate.push(range);
+                    highlight.delete(range);
+                }
+            });
+        });
+
+        if (!needsHighlight(newStatus)) return;
+        const targetKey = `${HL_PREFIX}${newStatus}`;
+        const targetGroup = this.highlights.get(targetKey);
+        for (const range of rangesToMigrate) {
+            targetGroup?.add(range);
+        }
+    }
+
     /**
      * 回退方案：使用 <mark> 标签注入（保留原有逻辑）
      */
@@ -401,13 +557,12 @@ export class ScopeHighlighter {
             contentEl,
             NodeFilter.SHOW_TEXT,
             {
-                acceptNode(node: Text): number {
+                acceptNode: (node: Text): number => {
                     const parent = node.parentElement;
                     if (!parent) return NodeFilter.FILTER_REJECT;
-                    if (parent.closest("code, pre, .protyle-action, mark.ll-hl")) {
+                    if (this.shouldExcludeNode(parent, node.textContent, true)) {
                         return NodeFilter.FILTER_REJECT;
                     }
-                    if (!node.textContent?.trim()) return NodeFilter.FILTER_REJECT;
                     return NodeFilter.FILTER_ACCEPT;
                 },
             }
@@ -518,13 +673,12 @@ export class ScopeHighlighter {
             container,
             NodeFilter.SHOW_TEXT,
             {
-                acceptNode(node: Text): number {
+                acceptNode: (node: Text): number => {
                     const parent = node.parentElement;
                     if (!parent) return NodeFilter.FILTER_REJECT;
-                    if (parent.closest("code, pre, .protyle-action, mark.ll-hl")) {
+                    if (this.shouldExcludeNode(parent, node.textContent, true)) {
                         return NodeFilter.FILTER_REJECT;
                     }
-                    if (!node.textContent?.trim()) return NodeFilter.FILTER_REJECT;
                     return NodeFilter.FILTER_ACCEPT;
                 },
             }
@@ -581,6 +735,79 @@ export class ScopeHighlighter {
         const list = languages && languages.length > 0 ? languages : this.cachedLanguages;
         if (list.length === 0) return null;
         return list[0];
+    }
+
+    private shouldExcludeNode(parent: HTMLElement, textContent: string | null, isFallback: boolean = false): boolean {
+        if (!textContent?.trim()) return true;
+        if (this.isBase64ImageData(textContent)) return true;
+        if (this.isElementHidden(parent)) return true;
+
+        const selectors: string[] = [
+            ".protyle-action",
+        ];
+
+        if (highlightExcludeConfig.excludeTitle) {
+            selectors.push(".protyle-title", ".protyle-title__input", ".protyle-title__icon", ".protyle-background", ".protyle-background__img", ".protyle-background__ia");
+        }
+        if (highlightExcludeConfig.excludeAttributes) {
+            selectors.push(".protyle-attr");
+        }
+        if (highlightExcludeConfig.excludeBreadcrumb) {
+            selectors.push(".protyle-breadcrumb");
+        }
+        if (highlightExcludeConfig.excludeInlineCode) {
+            selectors.push("[data-type=\"code\"]", "code", "pre");
+        }
+        if (highlightExcludeConfig.excludeCodeBlocks) {
+            selectors.push("[data-type=\"NodeCodeBlock\"]");
+        }
+        if (highlightExcludeConfig.excludeMath) {
+            selectors.push("[data-type=\"NodeMathBlock\"]", "[data-type=\"inline-math\"]");
+        }
+        if (highlightExcludeConfig.excludeMermaidRender) {
+            selectors.push("svg", "foreignObject", ".protyle-action__render");
+        }
+
+        if (isFallback) {
+            selectors.push("mark.ll-hl");
+        }
+
+        if (selectors.length > 0) {
+            const selector = selectors.join(", ");
+            if (parent.closest(selector)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private isElementHidden(element: HTMLElement | null): boolean {
+        if (!element) return true;
+        if ((element as any).hidden) return true;
+        if (element.tagName === "INPUT" && (element as HTMLInputElement).type === "hidden") return true;
+        try {
+            const style = getComputedStyle(element);
+            if (style.display === "none" || style.visibility === "hidden") return true;
+        } catch {
+            // ignore
+        }
+        let parent = element.parentElement;
+        while (parent && parent !== document.documentElement) {
+            if ((parent as any).hidden) return true;
+            try {
+                if (getComputedStyle(parent).display === "none") return true;
+            } catch {
+                // ignore
+            }
+            parent = parent.parentElement;
+        }
+        return false;
+    }
+
+    private isBase64ImageData(text: string | null): boolean {
+        if (!text) return false;
+        return text.trimStart().startsWith("data:image");
     }
 
     private cachedLanguages: Language[] = [];

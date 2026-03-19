@@ -83,7 +83,7 @@
                 },
             );
             aiResults.set(cacheKey, result);
-            aiResults = aiResults; /* 触发响应式更新 */
+            aiResults = aiResults;
             streamingText = "";
         } finally {
             isAiLoading = false;
@@ -120,59 +120,49 @@
 <div class="ll-dict-panel">
     {#if !selectedItem}
         <div class="ll-dict-panel__empty">
-            点击文本中的词条查看释义
+            输入或点击文本中的词条查看释义
         </div>
     {:else}
-        <!-- 词条头部信息 -->
-        <div class="ll-dict-panel__header">
-            <span class="ll-dict-panel__word">{selectedItem.text}</span>
-            {#if selectedItem.term?.romanization}
-                <span class="ll-dict-panel__reading">{selectedItem.term.romanization}</span>
+        <div class="ll-dict-panel__header-card">
+            <div class="ll-dict-panel__header">
+                <div class="ll-dict-panel__header-main">
+                    <span class="ll-dict-panel__word">{selectedItem.text}</span>
+                    {#if selectedItem.term?.romanization}
+                        <span class="ll-dict-panel__reading">{selectedItem.term.romanization}</span>
+                    {/if}
+                </div>
+                <div class="ll-dict-panel__header-actions">
+                    {#if ttsService.isAvailable()}
+                        <button
+                            class="ll-dict-panel__tts-btn"
+                            on:click={handleSpeak}
+                            title="朗读"
+                        >🔊</button>
+                    {/if}
+                    <button
+                        class="b3-button b3-button--outline ll-dict-panel__edit-btn"
+                        on:click={handleOpenEditor}
+                        title="编辑词条详情"
+                    >
+                        编辑
+                    </button>
+                </div>
+            </div>
+
+            {#if selectedItem.term?.translation}
+                <div class="ll-dict-panel__translation">
+                    {selectedItem.term.translation}
+                </div>
             {/if}
-            {#if ttsService.isAvailable()}
-                <button
-                    class="ll-dict-panel__tts-btn"
-                    on:click={handleSpeak}
-                    title="朗读"
-                >🔊</button>
-            {/if}
-            <button
-                class="b3-button b3-button--outline ll-dict-panel__edit-btn"
-                on:click={handleOpenEditor}
-                title="编辑词条详情"
-            >
-                编辑
-            </button>
         </div>
 
-        {#if selectedItem.term?.translation}
-            <div class="ll-dict-panel__translation">
-                {selectedItem.term.translation}
-            </div>
-        {/if}
-
-        <!-- 词典 Tab 栏（按类型分组） -->
         {#if dictConfigs.length > 0}
-            <div class="ll-dict-panel__tabs">
-                {#if termDicts.length > 0 && sentenceDicts.length > 0}
-                    <span class="ll-dict-panel__tab-group">词</span>
-                {/if}
-                {#each termDicts as config}
-                    {@const globalIdx = dictConfigs.indexOf(config)}
-                    <button
-                        class="ll-dict-panel__tab"
-                        class:ll-dict-panel__tab--active={activeTabIndex === globalIdx}
-                        on:click={() => selectTab(globalIdx)}
-                    >
-                        {config.name}
-                    </button>
-                {/each}
-                {#if sentenceDicts.length > 0}
-                    {#if termDicts.length > 0}
-                        <span class="ll-dict-panel__tab-sep"></span>
+            <div class="ll-dict-panel__tabs-wrap">
+                <div class="ll-dict-panel__tabs">
+                    {#if termDicts.length > 0 && sentenceDicts.length > 0}
+                        <span class="ll-dict-panel__tab-group">词</span>
                     {/if}
-                    <span class="ll-dict-panel__tab-group">句</span>
-                    {#each sentenceDicts as config}
+                    {#each termDicts as config}
                         {@const globalIdx = dictConfigs.indexOf(config)}
                         <button
                             class="ll-dict-panel__tab"
@@ -182,53 +172,70 @@
                             {config.name}
                         </button>
                     {/each}
-                {/if}
+                    {#if sentenceDicts.length > 0}
+                        {#if termDicts.length > 0}
+                            <span class="ll-dict-panel__tab-sep"></span>
+                        {/if}
+                        <span class="ll-dict-panel__tab-group">句</span>
+                        {#each sentenceDicts as config}
+                            {@const globalIdx = dictConfigs.indexOf(config)}
+                            <button
+                                class="ll-dict-panel__tab"
+                                class:ll-dict-panel__tab--active={activeTabIndex === globalIdx}
+                                on:click={() => selectTab(globalIdx)}
+                            >
+                                {config.name}
+                            </button>
+                        {/each}
+                    {/if}
+                </div>
             </div>
 
-            <!-- 词典内容区 -->
-            <div class="ll-dict-panel__content">
-                {#if activeConfig}
-                    {#if activeConfig.engineType === "iframe" && iframeUrl}
-                        <iframe
-                            class="ll-dict-panel__iframe"
-                            src={iframeUrl}
-                            title={activeConfig.name}
-                            sandbox="allow-same-origin allow-scripts allow-popups"
-                        ></iframe>
-                    {:else if activeConfig.engineType === "ai"}
-                        <div class="ll-dict-panel__ai">
-                            {#if currentAiResult}
-                                {#if currentAiResult.error}
-                                    <div class="ll-dict-panel__error">{currentAiResult.error}</div>
-                                {:else}
-                                    <div class="ll-dict-panel__ai-result">
-                                        {currentAiResult.text || "无结果"}
-                                    </div>
-                                    {#if currentAiResult.translation}
-                                        <button
-                                            class="b3-button b3-button--outline ll-dict-panel__save-btn"
-                                            on:click={() => handleSaveTranslation(currentAiResult?.translation || "")}
-                                        >
-                                            保存翻译到词条
-                                        </button>
+            <div class="ll-dict-panel__content-card">
+                <div class="ll-dict-panel__content">
+                    {#if activeConfig}
+                        {#if activeConfig.engineType === "iframe" && iframeUrl}
+                            <iframe
+                                class="ll-dict-panel__iframe"
+                                src={iframeUrl}
+                                title={activeConfig.name}
+                                sandbox="allow-same-origin allow-scripts allow-popups"
+                            ></iframe>
+                        {:else if activeConfig.engineType === "ai"}
+                            <div class="ll-dict-panel__ai">
+                                {#if currentAiResult}
+                                    {#if currentAiResult.error}
+                                        <div class="ll-dict-panel__error">{currentAiResult.error}</div>
+                                    {:else}
+                                        <div class="ll-dict-panel__ai-result">
+                                            {currentAiResult.text || "无结果"}
+                                        </div>
+                                        {#if currentAiResult.translation}
+                                            <button
+                                                class="b3-button b3-button--outline ll-dict-panel__save-btn"
+                                                on:click={() => handleSaveTranslation(currentAiResult?.translation || "")}
+                                            >
+                                                保存翻译到词条
+                                            </button>
+                                        {/if}
                                     {/if}
+                                {:else if isAiLoading && streamingText}
+                                    <div class="ll-dict-panel__ai-result ll-dict-panel__ai-result--streaming">
+                                        {streamingText}<span class="ll-dict-panel__cursor"></span>
+                                    </div>
+                                {:else}
+                                    <button
+                                        class="b3-button b3-button--text"
+                                        on:click={triggerAiLookup}
+                                        disabled={isAiLoading}
+                                    >
+                                        {isAiLoading ? "查询中..." : "查询 AI 翻译"}
+                                    </button>
                                 {/if}
-                            {:else if isAiLoading && streamingText}
-                                <div class="ll-dict-panel__ai-result ll-dict-panel__ai-result--streaming">
-                                    {streamingText}<span class="ll-dict-panel__cursor"></span>
-                                </div>
-                            {:else}
-                                <button
-                                    class="b3-button b3-button--text"
-                                    on:click={triggerAiLookup}
-                                    disabled={isAiLoading}
-                                >
-                                    {isAiLoading ? "查询中..." : "查询 AI 翻译"}
-                                </button>
-                            {/if}
-                        </div>
+                            </div>
+                        {/if}
                     {/if}
-                {/if}
+                </div>
             </div>
         {:else}
             <div class="ll-dict-panel__empty">
@@ -243,17 +250,41 @@
         display: flex;
         flex-direction: column;
         height: 100%;
-        gap: 8px;
+        gap: 10px;
 
         &__empty {
             color: var(--b3-theme-on-surface);
-            opacity: 0.4;
+            opacity: 0.5;
             text-align: center;
-            padding-top: 40px;
+            padding: 40px 16px 0;
             font-size: 14px;
         }
 
+        &__header-card,
+        &__tabs-wrap,
+        &__content-card {
+            border: 1px solid color-mix(in srgb, var(--b3-border-color) 88%, transparent);
+            border-radius: 12px;
+            background: var(--b3-theme-background);
+            overflow: hidden;
+        }
+
         &__header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 14px 14px 10px;
+        }
+
+        &__header-main {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            min-width: 0;
+        }
+
+        &__header-actions {
             display: flex;
             align-items: center;
             gap: 8px;
@@ -261,140 +292,122 @@
         }
 
         &__word {
-            font-size: 18px;
-            font-weight: 600;
-            color: var(--b3-theme-on-background);
+            font-size: 30px;
+            font-weight: 700;
+            line-height: 1.1;
+            word-break: break-word;
         }
 
         &__reading {
-            font-size: 13px;
-            color: var(--b3-theme-on-surface);
-            opacity: 0.7;
-        }
-
-        &__edit-btn {
-            margin-left: auto;
-            font-size: 12px;
-            padding: 2px 8px;
-        }
-
-        &__tts-btn {
-            background: none;
-            border: 1px solid var(--b3-border-color);
-            border-radius: 4px;
-            padding: 2px 6px;
-            cursor: pointer;
+            color: var(--b3-theme-on-surface-light);
             font-size: 14px;
-            transition: all 0.15s;
-
-            &:hover { background: var(--b3-theme-surface); border-color: var(--b3-theme-primary); }
+            word-break: break-word;
         }
 
         &__translation {
-            font-size: 14px;
+            padding: 0 14px 14px;
             color: var(--b3-theme-on-surface);
-            line-height: 1.5;
-            padding: 4px 0;
-            border-bottom: 1px solid var(--b3-border-color);
-            flex-shrink: 0;
+            line-height: 1.6;
+            font-size: 14px;
+            word-break: break-word;
+        }
+
+        &__tts-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            border: 1px solid var(--b3-border-color);
+            background: var(--b3-theme-background);
+            cursor: pointer;
+        }
+
+        &__edit-btn {
+            min-height: 34px;
+            border-radius: 10px;
         }
 
         &__tabs {
             display: flex;
-            flex-wrap: wrap;
-            gap: 4px;
             align-items: center;
-            flex-shrink: 0;
-            padding: 4px 0;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding: 10px;
         }
 
         &__tab-group {
-            font-size: 10px;
+            color: var(--b3-theme-on-surface-light);
+            font-size: 12px;
             font-weight: 600;
-            color: var(--b3-theme-on-surface);
-            opacity: 0.5;
-            padding: 0 2px;
         }
 
         &__tab-sep {
             width: 1px;
-            height: 16px;
+            height: 18px;
             background: var(--b3-border-color);
-            margin: 0 2px;
         }
 
         &__tab {
-            padding: 3px 10px;
-            font-size: 12px;
-            border: 1px solid var(--b3-border-color);
-            border-radius: 4px;
-            background: var(--b3-theme-surface);
-            cursor: pointer;
+            border: 1px solid transparent;
+            border-radius: 999px;
+            background: var(--b3-theme-surface-lighter);
             color: var(--b3-theme-on-surface);
-            transition: all 0.15s;
+            padding: 6px 12px;
+            font-size: 13px;
+            cursor: pointer;
+        }
 
-            &:hover {
-                border-color: var(--b3-theme-primary);
-            }
+        &__tab--active {
+            background: color-mix(in srgb, var(--b3-theme-primary) 12%, var(--b3-theme-background));
+            border-color: color-mix(in srgb, var(--b3-theme-primary) 28%, var(--b3-border-color));
+            color: var(--b3-theme-primary);
+        }
 
-            &--active {
-                background: var(--b3-theme-primary);
-                color: var(--b3-theme-on-primary, #fff);
-                border-color: var(--b3-theme-primary);
-            }
+        &__content-card {
+            flex: 1;
+            min-height: 0;
         }
 
         &__content {
-            flex: 1;
-            overflow: hidden;
-            border: 1px solid var(--b3-border-color);
-            border-radius: 4px;
-            min-height: 200px;
+            height: 100%;
+            min-height: 420px;
         }
 
         &__iframe {
             width: 100%;
             height: 100%;
+            min-height: 420px;
             border: none;
+            background: var(--b3-theme-background);
         }
 
         &__ai {
-            padding: 12px;
-            font-size: 14px;
-            line-height: 1.6;
+            padding: 16px;
         }
 
-        &__ai-result {
+        &__ai-result,
+        &__error {
             white-space: pre-wrap;
-            color: var(--b3-theme-on-surface);
-            margin-bottom: 8px;
+            line-height: 1.6;
+            font-size: 14px;
+        }
 
-            &--streaming { opacity: 0.85; }
+        &__save-btn {
+            margin-top: 12px;
         }
 
         &__cursor {
             display: inline-block;
-            width: 2px;
-            height: 1em;
-            background: var(--b3-theme-primary);
-            margin-left: 1px;
-            vertical-align: text-bottom;
-            animation: ll-cursor-blink 0.8s step-end infinite;
+            width: 1ch;
+            animation: blink 1s steps(1) infinite;
         }
+    }
 
-        @keyframes ll-cursor-blink {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0; }
-        }
-
-        &__error {
-            color: var(--b3-theme-error);
-            font-size: 13px;
-        }
-
-        &__save-btn {
-            font-size: 12px;
-            margin-top: 8px;
+    @keyframes blink {
+        50% {
+            opacity: 0;
         }
     }
 </style>

@@ -460,6 +460,9 @@
                     <ReadingArea
                         paragraphs={paragraphData}
                         {selectedItem}
+                        languageId={selectedLanguageId}
+                        docId={null}
+                        blockId={null}
                         showFurigana={selectedLanguage?.showFurigana || selectedLanguage?.showRomanization || false}
                         bionicEnabled={bionicEnabled}
                         on:select={handleSelect}

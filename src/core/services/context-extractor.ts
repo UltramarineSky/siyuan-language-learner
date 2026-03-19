@@ -38,7 +38,27 @@ export function extractParagraph(textItems: TextItem[], index: number): TextItem
 
 /** 将 TextItem 列表拼接为纯文本（用于显示或保存例句） */
 export function textItemsToPlainText(items: TextItem[]): string {
-    return items.map(ti => ti.displayText).join("").replace(/\u200B/g, "");
+    const parts: string[] = [];
+    let lastParagraph: number | null = null;
+
+    for (const item of items) {
+        if (item.text === "¶") {
+            lastParagraph = null;
+            continue;
+        }
+
+        if (lastParagraph !== null && item.paragraphNumber !== lastParagraph) {
+            const lastPart = parts[parts.length - 1] ?? "";
+            if (lastPart.length > 0 && !lastPart.endsWith(" ")) {
+                parts.push(" ");
+            }
+        }
+
+        parts.push(item.displayText);
+        lastParagraph = item.paragraphNumber;
+    }
+
+    return parts.join("").replace(/\u200B/g, "");
 }
 
 /**

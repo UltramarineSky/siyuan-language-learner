@@ -8,6 +8,7 @@ import { type Term, type TermStatus, createTerm, recordStatusChange } from "@/co
 import { type Language } from "@/core/models/language";
 import { parserRegistry } from "@/core/parse/registry";
 import { termRepository } from "@/adapters/repositories/term-repository";
+import { protyleHighlighter } from "@/adapters/protyle-highlight";
 
 export class LearnerService {
 
@@ -53,6 +54,11 @@ export class LearnerService {
         recordStatusChange(term, status, reason);
         await termRepository.saveTerm(term);
 
+        /* 同步高亮缓存 */
+        if (term.textLc) {
+            protyleHighlighter.updateTermStatus(term.textLc, status);
+        }
+
         /* 父子联动：如果启用了 linkStatus，同步更新父词条 */
         if (term.linkStatus && term.parentIds.length > 0) {
             for (const parentId of term.parentIds) {
@@ -60,6 +66,10 @@ export class LearnerService {
                 if (parent && parent.status !== status) {
                     recordStatusChange(parent, status, `联动自子词条: ${term.text}`);
                     await termRepository.saveTerm(parent);
+
+                    if (parent.textLc) {
+                        protyleHighlighter.updateTermStatus(parent.textLc, status);
+                    }
                 }
             }
         }
@@ -158,7 +168,13 @@ export class LearnerService {
         }
 
         /* 批量保存 */
-        await termRepository.bulkSave(termsToCreate);
+        await termRepository.bulkSaveTerms(termsToCreate);
+
+        for (const term of termsToCreate) {
+            if (term.textLc) {
+                protyleHighlighter.updateTermStatus(term.textLc, defaultStatus);
+            }
+        }
 
         return unmarkedWords.length;
     }

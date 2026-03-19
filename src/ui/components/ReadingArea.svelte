@@ -10,6 +10,7 @@
     import { computeHtmlDisplayText } from "@/core/models/text-item";
     import { TermStatus } from "@/core/models/term";
     import { bionicService } from "@/core/render/bionic-service";
+    import { publishPanelContext } from "@/ui/store/panel-context";
 
     /** 三级嵌套结构：段落 → 句子 → TextItem */
     export let paragraphs: TextItem[][][] = [];
@@ -19,6 +20,10 @@
     export let showFurigana: boolean = false;
     /** 是否启用仿生阅读 */
     export let bionicEnabled: boolean = false;
+
+    export let languageId: number | null = null;
+    export let docId: string | null = null;
+    export let blockId: string | null = null;
 
     const dispatch = createEventDispatcher<{
         select: { item: TextItem; index: number };
@@ -59,6 +64,15 @@
     function handleClick(item: TextItem, event: MouseEvent) {
         if (!item.isWord) return;
         event.stopPropagation();
+
+        publishPanelContext({
+            text: item.text,
+            normalizedText: item.textLc,
+            source: "token-click",
+            languageId,
+            blockId,
+            docId,
+        });
 
         /* 查找该 item 在扁平列表中的索引 */
         let flatIndex = 0;

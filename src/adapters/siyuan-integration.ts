@@ -10,20 +10,19 @@
  */
 
 import type { Plugin, IProtyle, IMenu } from "siyuan";
-import { openTab, showMessage } from "siyuan";
-import { exportMdContent, getBlockAttrs, getBlockKramdown, setBlockAttrs, sql } from "@/adapters/kernel-gateway";
+import { showMessage } from "siyuan";
+import { getBlockAttrs } from "@/adapters/kernel-gateway";
 import { languageRepository } from "@/adapters/repositories/language-repository";
-import { bookService } from "@/core/services/book-service";
-import { learnerService } from "@/core/services/learner-service";
-import { renderService } from "@/core/render/render-service";
-import { termRepository } from "@/adapters/repositories/term-repository";
-import { parserRegistry } from "@/core/parse/registry";
 import { protyleHighlighter } from "@/adapters/protyle-highlight";
-import type { Language } from "@/core/models/language";
-import { markdownToPlainText } from "@/core/utils/markdown-utils";
 import { ProtyleManager } from "@/adapters/protyle-manager";
+import { immersiveReaderManager } from "@/adapters/immersive-reader";
+import { publishPanelContext } from "@/ui/store/panel-context";
 
-const TAB_TYPE = "ll-reading-tab";
+const ATTR_PREFIX = "custom-ll-";
+const ATTR_LANGUAGE = `${ATTR_PREFIX}language`;
+const MAX_LOOKUP_TEXT_LENGTH = 100;
+
+type LookupSource = "selection" | "context-menu" | "token-click" | "manual-input";
 
 export class SiyuanIntegration {
     private plugin: Plugin;
@@ -38,6 +37,13 @@ export class SiyuanIntegration {
 
     /** 注册所有深度集成事件和命令 */
     init(): void {
+        immersiveReaderManager.setLookupHandler(({ text, protyle, blockId }) => {
+            void this.lookupWord(text, {
+                source: "token-click",
+                protyle,
+                blockId,
+            });
+        });
         this.registerBlockIconMenu();
         this.registerTitleIconMenu();
         this.registerContentMenu();
@@ -55,9 +61,15 @@ export class SiyuanIntegration {
         this.boundHandlers.clear();
 
         this.plugin.eventBus.off("loaded-protyle-static", this.protyleManager.onProtyleReady as any);
+        this.plugin.eventBus.off("loaded-protyle-static", this.handleImmersiveProtyleReady as any);
+        this.plugin.eventBus.off("loaded-protyle-dynamic", this.handleImmersiveProtyleReady as any);
         this.plugin.eventBus.off("switch-protyle", this.protyleManager.onProtyleReady as any);
+        this.plugin.eventBus.off("switch-protyle", this.handleImmersiveProtyleReady as any);
         this.plugin.eventBus.off("destroy-protyle", this.protyleManager.onProtyleDestroy as any);
+        this.plugin.eventBus.off("destroy-protyle", this.handleImmersiveProtyleDestroy as any);
         this.protyleManager.destroyAll();
+        immersiveReaderManager.setLookupHandler(null);
+        immersiveReaderManager.destroyAll();
 
         if (this.mouseupHandler) {
             document.removeEventListener("mouseup", this.mouseupHandler);
@@ -67,10 +79,6 @@ export class SiyuanIntegration {
 
     // ======================== 块菜单集成 ========================
 
-    /**
-     * 右键块图标菜单
-     * 添加"用语言学习器分析此块"菜单项
-     */
     private registerBlockIconMenu(): void {
         const handler = (e: CustomEvent<{
             menu: { addItem: (option: IMenu) => void; addSeparator: () => void };
@@ -86,7 +94,7 @@ export class SiyuanIntegration {
                 icon: "iconLanguageLearner",
                 label: "用语言学习器阅读",
                 click: () => {
-                    this.analyzeBlocks(blockElements);
+                    showMessage("当前版本保留原学习中心入口，沉浸式阅读请使用面包屑按钮", 2500);
                 },
             });
         };
@@ -97,34 +105,15 @@ export class SiyuanIntegration {
 
     // ======================== 文档标题菜单集成 ========================
 
-    /**
-     * 文档标题图标菜单
-     * 添加"扫描整篇文档"和"导入为学习书籍"菜单项
-     */
     private registerTitleIconMenu(): void {
         const handler = (e: CustomEvent<{
             menu: { addItem: (option: IMenu) => void; addSeparator: () => void };
             protyle: IProtyle;
             data: { id: string; name: string; rootID: string };
         }>) => {
-            const { menu, data, protyle } = e.detail;
-            const docId = data.rootID || data.id;
+            const { menu, protyle } = e.detail;
 
             menu.addSeparator();
-            menu.addItem({
-                icon: "iconLanguageLearner",
-                label: "用语言学习器阅读此文档",
-                click: () => {
-                    this.analyzeDocument(docId);
-                },
-            });
-            menu.addItem({
-                icon: "iconLanguageLearner",
-                label: "导入为学习书籍",
-                click: () => {
-                    this.importDocumentAsBook(docId);
-                },
-            });
             menu.addItem({
                 icon: "iconLanguageLearner",
                 label: "高亮文档生词",
@@ -141,6 +130,13 @@ export class SiyuanIntegration {
                     this.protyleManager.toggleLing(rootId, protyle);
                 },
             });
+            menu.addItem({
+                icon: "iconLanguageLearnerImmersive",
+                label: "切换沉浸式阅读",
+                click: () => {
+                    immersiveReaderManager.toggle(protyle);
+                },
+            });
         };
 
         this.plugin.eventBus.on("click-editortitleicon", handler as any);
@@ -149,10 +145,6 @@ export class SiyuanIntegration {
 
     // ======================== 右键内容菜单集成 ========================
 
-    /**
-     * 编辑器内容右键菜单
-     * 选中文本后添加"查词"菜单项
-     */
     private registerContentMenu(): void {
         const handler = (e: CustomEvent<{
             menu: { addItem: (option: IMenu) => void; addSeparator: () => void };
@@ -169,7 +161,10 @@ export class SiyuanIntegration {
                 icon: "iconLanguageLearner",
                 label: `查词: ${selectedText.length > 20 ? selectedText.substring(0, 20) + "..." : selectedText}`,
                 click: () => {
-                    this.lookupWord(selectedText);
+                    void this.lookupWord(selectedText, {
+                        source: "context-menu",
+                        protyle: e.detail.protyle,
+                    });
                 },
             });
         };
@@ -180,14 +175,9 @@ export class SiyuanIntegration {
 
     // ======================== Protyle 加载监听 ========================
 
-    /**
-     * 文档加载完成后自动高亮已知词条
-     * 使用 CSS 注入方式，不修改文档内容
-     */
     private registerProtyleLoad(): void {
         const handler = (e: CustomEvent<{ protyle: IProtyle }>) => {
             const { protyle } = e.detail;
-            /* 异步执行，不阻塞文档渲染 */
             this.tryHighlightProtyle(protyle);
         };
 
@@ -195,45 +185,56 @@ export class SiyuanIntegration {
         this.boundHandlers.set("loaded-protyle-static", handler as any);
     }
 
+    private handleImmersiveProtyleReady = ({ detail }: { detail: { protyle: IProtyle } }) => {
+        immersiveReaderManager.syncProtyle(detail.protyle);
+    };
+
+    private handleImmersiveProtyleDestroy = ({ detail }: { detail: { protyle: IProtyle } }) => {
+        immersiveReaderManager.destroyProtyle(detail.protyle);
+    };
+
     private registerProtyleLifecycle(): void {
         this.plugin.eventBus.on("loaded-protyle-static", this.protyleManager.onProtyleReady as any);
         this.plugin.eventBus.on("switch-protyle", this.protyleManager.onProtyleReady as any);
         this.plugin.eventBus.on("destroy-protyle", this.protyleManager.onProtyleDestroy as any);
+
+        this.plugin.eventBus.on("loaded-protyle-static", this.handleImmersiveProtyleReady as any);
+        this.plugin.eventBus.on("loaded-protyle-dynamic", this.handleImmersiveProtyleReady as any);
+        this.plugin.eventBus.on("switch-protyle", this.handleImmersiveProtyleReady as any);
+        this.plugin.eventBus.on("destroy-protyle", this.handleImmersiveProtyleDestroy as any);
     }
 
     // ======================== 命令注册 ========================
 
-    /** 注册额外的快捷键命令 */
     private registerCommands(): void {
-        /* 扫描当前文档 */
         this.plugin.addCommand({
             langKey: "scanDocument",
             langText: "扫描当前文档生词",
             hotkey: "⇧⌘S",
             editorCallback: (protyle: IProtyle) => {
-                const docId = protyle.block?.rootID;
-                if (docId) {
-                    this.analyzeDocument(docId);
-                }
+                const rootId = protyle.block?.rootID;
+                if (!rootId) return;
+                this.highlightDocument(protyle);
+            },
+        });
+
+        this.plugin.addCommand({
+            langKey: "toggleImmersiveReading",
+            langText: "切换沉浸式阅读",
+            hotkey: "⇧⌥⌘I",
+            editorCallback: (protyle: IProtyle) => {
+                immersiveReaderManager.toggle(protyle);
             },
         });
     }
 
     // ======================== 划词查询 ========================
 
-    /**
-     * 注册划词查询功能（通过修饰键触发）
-     * 支持 Ctrl/Alt/Meta 修饰键或禁用
-     */
     private registerWordSelectionLookup(): void {
         this.mouseupHandler = (e: MouseEvent) => {
-            /* 从设置中读取修饰键配置 */
             const modifierKey = this.plugin.data["ll-config"]?.wordLookupModifier || "none";
-
-            /* 禁用状态，不处理 */
             if (modifierKey === "none") return;
 
-            /* 检查修饰键是否按下 */
             const isModifierPressed =
                 (modifierKey === "ctrl" && e.ctrlKey) ||
                 (modifierKey === "alt" && e.altKey) ||
@@ -241,19 +242,21 @@ export class SiyuanIntegration {
 
             if (!isModifierPressed) return;
 
-            /* 获取选中文本 */
             const selection = window.getSelection();
             if (!selection || selection.isCollapsed) return;
 
             const selectedText = selection.toString().trim();
-            if (!selectedText || selectedText.length === 0) return;
+            if (!this.isLookupTextValid(selectedText)) return;
 
-            /* 忽略过长的选中内容（超过 100 字符） */
-            if (selectedText.length > 100) return;
-
-            /* 触发查词 */
             e.preventDefault();
-            this.lookupWord(selectedText);
+            const target = e.target instanceof HTMLElement ? e.target.closest("[data-node-id]") as HTMLElement | null : null;
+            const blockId = target?.getAttribute("data-node-id") ?? null;
+            const activeProtyle = (window as any).siyuan?.mobile?.editor?.protyle ?? null;
+            void this.lookupWord(selectedText, {
+                source: "selection",
+                protyle: activeProtyle,
+                blockId,
+            });
         };
 
         document.addEventListener("mouseup", this.mouseupHandler);
@@ -261,146 +264,74 @@ export class SiyuanIntegration {
 
     // ======================== 业务逻辑 ========================
 
-    /** 分析选中的块内容，提取文本并在学习器中打开 */
-    private async analyzeBlocks(blockElements: HTMLElement[]): Promise<void> {
-        const texts: string[] = [];
-        for (const el of blockElements) {
-            const blockId = el.getAttribute("data-node-id");
-            if (!blockId) continue;
-
-            const result = await getBlockKramdown(blockId);
-            if (result?.kramdown) {
-                /* 简化 Markdown：去除 IAL 属性行 */
-                const cleanText = result.kramdown
-                    .replace(/\{:.*?\}\s*$/gm, "")
-                    .trim();
-                texts.push(cleanText);
-            }
-        }
-
-        if (texts.length === 0) {
-            showMessage("未能提取块内容", 3000, "error");
-            return;
-        }
-
-        this.openLearnerWithText(texts.join("\n\n"));
-    }
-
-    /** 分析整篇文档，导出文本并在学习器中打开 */
-    private async analyzeDocument(docId: string): Promise<void> {
-        try {
-            const result = await exportMdContent(docId);
-            const markdown = (result as any)?.content || "";
-            if (!markdown.trim()) {
-                showMessage("文档内容为空", 3000, "error");
-                return;
-            }
-            /* 简化处理：去除 Markdown 标记 */
-            const plainText = markdownToPlainText(markdown);
-            this.openLearnerWithText(plainText);
-        } catch (err) {
-            showMessage("导出文档失败", 3000, "error");
-            console.error("分析文档失败:", err);
-        }
-    }
-
-    /** 将文档导入为学习书籍 */
-    private async importDocumentAsBook(docId: string): Promise<void> {
+    private async highlightDocument(protyle: IProtyle): Promise<void> {
         try {
             const languages = await languageRepository.getAll();
-            if (languages.length === 0) {
-                showMessage("请先在设置中配置语言", 3000, "error");
-                return;
-            }
-            /* 使用第一个语言作为默认（后续在书籍管理中可修改） */
-            const book = await bookService.createFromDocument(docId, languages[0].id!);
-            showMessage(`已导入书籍「${book.title ?? "未命名"}」，共 ${book.totalPages} 页`, 5000);
-            /* 打开书籍阅读器 */
-            this.openLearnerWithBook(book.id!);
-        } catch (err: any) {
-            showMessage(`导入失败: ${err.message || err}`, 5000, "error");
-            console.error("导入文档为书籍失败:", err);
+            protyleHighlighter.setLanguages(languages);
+            await protyleHighlighter.highlightProtyle(protyle, languages);
+            showMessage("已高亮文档生词", 2000);
+        } catch (err) {
+            console.error("高亮文档失败:", err);
+            showMessage("高亮文档失败", 3000, "error");
         }
     }
 
-    /** 高亮文档中的词条 */
-    private async highlightDocument(protyle: IProtyle): Promise<void> {
-        const languages = await languageRepository.getAll();
-        if (languages.length === 0) {
-            showMessage("请先在设置中配置语言", 3000, "error");
-            return;
-        }
-
-        const docId = protyle.block?.rootID;
-        if (docId) {
-            try {
-                await setBlockAttrs(docId, { "custom-ling": "true" });
-            } catch (err) {
-                console.warn("写入 custom-ling 失败:", err);
-            }
-        }
-
-        protyleHighlighter.setLanguages(languages);
-        await protyleHighlighter.highlightProtyle(protyle, languages);
-        showMessage("已高亮文档生词（并标记 custom-ling=true）", 3000);
-    }
-
-    /** 尝试自动高亮 Protyle（静默执行，不打扰用户） */
     private async tryHighlightProtyle(protyle: IProtyle): Promise<void> {
         try {
-            const docId = protyle.block?.rootID;
-            if (!docId) return;
-
-            /* 检查文档是否标记为学习文档 */
-            const attrs = await getBlockAttrs(docId);
+            const rootId = protyle.block?.rootID;
+            if (!rootId) return;
+            const attrs = await getBlockAttrs(rootId);
             if (attrs?.["custom-ling"] !== "true") return;
-
-            /* 有标记才自动高亮 */
             const languages = await languageRepository.getAll();
-            if (languages.length > 0) {
-                protyleHighlighter.setLanguages(languages);
-                await protyleHighlighter.highlightProtyle(protyle, languages);
-            }
-        } catch {
-            /* 静默失败，不影响正常使用 */
+            protyleHighlighter.setLanguages(languages);
+            await protyleHighlighter.highlightProtyle(protyle, languages);
+        } catch (err) {
+            console.warn("自动高亮失败:", err);
         }
     }
 
-    /** 查词：提取选中文本，在学习器中打开并定位 */
-    private lookupWord(text: string): void {
-        this.openLearnerWithText(text);
-    }
+    private async lookupWord(
+        text: string,
+        meta?: {
+            source?: LookupSource;
+            protyle?: IProtyle;
+            blockId?: string | null;
+        }
+    ): Promise<void> {
+        const normalized = text.trim();
+        if (!normalized) return;
 
-    // ======================== 导航辅助 ========================
+        const docId = meta?.protyle?.block?.rootID ?? null;
+        const blockId = meta?.blockId ?? null;
+        const languageId = await this.resolveLanguageId(meta?.protyle, docId);
 
-    /** 打开学习器 Tab 并传入初始文本 */
-    private openLearnerWithText(text: string): void {
-        openTab({
-            app: this.plugin.app,
-            custom: {
-                icon: "iconLanguageLearner",
-                title: this.plugin.i18n.pluginName || "语言学习",
-                data: {
-                    initialText: text,
-                },
-                id: this.plugin.name + TAB_TYPE,
-            },
+        publishPanelContext({
+            text: normalized,
+            normalizedText: normalized.toLowerCase(),
+            source: meta?.source ?? "context-menu",
+            languageId,
+            blockId,
+            docId,
         });
     }
 
-    /** 打开学习器 Tab 并直接进入书籍阅读 */
-    private openLearnerWithBook(bookId: number): void {
-        openTab({
-            app: this.plugin.app,
-            custom: {
-                icon: "iconLanguageLearner",
-                title: this.plugin.i18n.pluginName || "语言学习",
-                data: {
-                    initialBookId: bookId,
-                },
-                id: this.plugin.name + TAB_TYPE,
-            },
-        });
+    private isLookupTextValid(text: string): boolean {
+        if (!text) return false;
+        return text.length <= MAX_LOOKUP_TEXT_LENGTH;
     }
 
+    private async resolveLanguageId(protyle?: IProtyle, docId?: string | null): Promise<number | null> {
+        const targetId = docId ?? protyle?.block?.rootID;
+        if (!targetId) return null;
+        try {
+            const attrs = await getBlockAttrs(targetId);
+            const rawLanguageId = attrs?.[ATTR_LANGUAGE];
+            if (!rawLanguageId) return null;
+            const languageId = Number(rawLanguageId);
+            return Number.isFinite(languageId) ? languageId : null;
+        } catch (err) {
+            console.warn("解析上下文语言失败:", err);
+            return null;
+        }
+    }
 }

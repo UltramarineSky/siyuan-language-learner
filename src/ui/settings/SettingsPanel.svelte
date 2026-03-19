@@ -8,17 +8,23 @@
     import ExportDialog from "@/ui/dialogs/ExportDialog.svelte";
     import BackupDialog from "@/ui/dialogs/BackupDialog.svelte";
     import DebugSettings from "@/ui/settings/DebugSettings.svelte";
+    import TtsSettings from "@/ui/settings/TtsSettings.svelte";
+    import HighlightSettings from "@/ui/settings/HighlightSettings.svelte";
+    import ImmersiveReadingSettings from "@/ui/settings/ImmersiveReadingSettings.svelte";
     import { showMessage } from "siyuan";
     import { bionicService, DEFAULT_BIONIC_CONFIG } from "@/core/render/bionic-service";
 
     export let plugin: LanguageLearnerPlugin;
 
-    // 设置分组
-    type SettingsSection = "general" | "language" | "dictionary" | "data" | "anki" | "theme" | "reading" | "debug";
-    let activeSection: SettingsSection = "general";
-
+    type SettingsSection = "general" | "language" | "dictionary" | "data" | "anki" | "tts" | "highlight" | "theme" | "reading" | "debug";
     type DataTabKey = "import" | "export" | "backup";
+    type HighlightTabKey = "exclude" | "colors";
+    type ReadingTabKey = "immersive" | "bionic";
+
+    let activeSection: SettingsSection = "general";
     let activeDataTab: DataTabKey = "import";
+    let activeHighlightTab: HighlightTabKey = "exclude";
+    let activeReadingTab: ReadingTabKey = "immersive";
 
     const sections: { key: SettingsSection; label: string }[] = [
         { key: "general", label: "常规" },
@@ -26,6 +32,8 @@
         { key: "dictionary", label: "词典" },
         { key: "data", label: "数据管理" },
         { key: "anki", label: "Anki" },
+        { key: "tts", label: "TTS" },
+        { key: "highlight", label: "高亮" },
         { key: "theme", label: "主题" },
         { key: "reading", label: "阅读增强" },
         { key: "debug", label: "调试" },
@@ -37,7 +45,16 @@
         { key: "backup", label: "备份/恢复" },
     ];
 
-    // 划词查询修饰键配置
+    const highlightTabs: { key: HighlightTabKey; label: string }[] = [
+        { key: "exclude", label: "排除设置" },
+        { key: "colors", label: "颜色设置" },
+    ];
+
+    const readingTabs: { key: ReadingTabKey; label: string }[] = [
+        { key: "immersive", label: "沉浸式阅读" },
+        { key: "bionic", label: "仿生阅读" },
+    ];
+
     let wordLookupModifier = plugin.data["ll-config"]?.wordLookupModifier || "none";
     let parentDocId = plugin.data["ll-config"]?.parentDocId || "";
 
@@ -74,6 +91,7 @@
         window.dispatchEvent(new CustomEvent(PARENT_DOC_ID_EVENT, { detail: { parentDocId } }));
         showMessage("已保存父文档 ID", 2000);
     }
+
     async function saveBionicConfig(nextConfig: typeof bionicConfig) {
         if (!plugin.data["ll-config"]) {
             plugin.data["ll-config"] = {};
@@ -148,7 +166,6 @@
             </div>
         {:else if activeSection === "data"}
             <div class="ll-settings__section">
-                <h3>数据管理</h3>
                 <div class="ll-settings__subtabs">
                     {#each dataTabs as tab}
                         <button
@@ -181,78 +198,113 @@
             <div class="ll-settings__section">
                 <AnkiSettings />
             </div>
+        {:else if activeSection === "tts"}
+            <div class="ll-settings__section">
+                <TtsSettings {plugin} />
+            </div>
+        {:else if activeSection === "highlight"}
+            <div class="ll-settings__section">
+                <div class="ll-settings__subtabs">
+                    {#each highlightTabs as tab}
+                        <button
+                            class="ll-settings__subtab"
+                            class:ll-settings__subtab--active={activeHighlightTab === tab.key}
+                            on:click={() => activeHighlightTab = tab.key}
+                        >
+                            {tab.label}
+                        </button>
+                    {/each}
+                </div>
+
+                <HighlightSettings {plugin} mode={activeHighlightTab} />
+            </div>
         {:else if activeSection === "theme"}
             <div class="ll-settings__section">
-                <h3>主题设置</h3>
                 <p class="ll-settings__hint">主题切换功能将在此显示。</p>
             </div>
         {:else if activeSection === "reading"}
             <div class="ll-settings__section">
-                <h3>阅读增强</h3>
-
-                <div class="ll-settings__field">
-                    <label class="ll-settings__label" for="ll-bionic-enabled">
-                        仿生阅读（Bionic Reading）
-                        <span class="ll-settings__hint-inline">加粗词首以提升阅读聚焦</span>
-                    </label>
-                    <label class="ll-settings__switch">
-                        <input
-                            id="ll-bionic-enabled"
-                            type="checkbox"
-                            bind:checked={bionicConfig.enabled}
-                            on:change={() => saveBionicConfig({ ...bionicConfig })}
-                        />
-                        <span class="ll-settings__switch-slider"></span>
-                    </label>
+                <div class="ll-settings__subtabs">
+                    {#each readingTabs as tab}
+                        <button
+                            class="ll-settings__subtab"
+                            class:ll-settings__subtab--active={activeReadingTab === tab.key}
+                            on:click={() => activeReadingTab = tab.key}
+                        >
+                            {tab.label}
+                        </button>
+                    {/each}
                 </div>
 
-                <div class="ll-settings__field">
-                    <label class="ll-settings__label" for="ll-bionic-font-family">
-                        字体
-                        <span class="ll-settings__hint-inline">auto 表示不覆盖</span>
-                    </label>
-                    <input
-                        id="ll-bionic-font-family"
-                        class="b3-text-field fn__block"
-                        type="text"
-                        placeholder="auto"
-                        bind:value={bionicConfig.fontFamily}
-                        on:change={() => saveBionicConfig({ ...bionicConfig })}
-                    />
-                </div>
+                {#if activeReadingTab === "immersive"}
+                    <ImmersiveReadingSettings {plugin} />
+                {:else}
+                    <div class="ll-settings__section-block">
+                        <div class="ll-settings__field">
+                            <label class="ll-settings__label" for="ll-bionic-enabled">
+                                仿生阅读（Bionic Reading）
+                                <span class="ll-settings__hint-inline">加粗词首以提升阅读聚焦</span>
+                            </label>
+                            <label class="ll-settings__switch">
+                                <input
+                                    id="ll-bionic-enabled"
+                                    type="checkbox"
+                                    bind:checked={bionicConfig.enabled}
+                                    on:change={() => saveBionicConfig({ ...bionicConfig })}
+                                />
+                                <span class="ll-settings__switch-slider"></span>
+                            </label>
+                        </div>
 
-                <div class="ll-settings__field">
-                    <label class="ll-settings__label" for="ll-bionic-font-size">
-                        字号
-                    </label>
-                    <input
-                        id="ll-bionic-font-size"
-                        class="b3-text-field"
-                        type="number"
-                        min="12"
-                        max="32"
-                        step="1"
-                        bind:value={bionicConfig.fontSize}
-                        on:change={() => saveBionicConfig({ ...bionicConfig })}
-                    />
-                </div>
+                        <div class="ll-settings__field">
+                            <label class="ll-settings__label" for="ll-bionic-font-family">
+                                字体
+                                <span class="ll-settings__hint-inline">auto 表示不覆盖</span>
+                            </label>
+                            <input
+                                id="ll-bionic-font-family"
+                                class="b3-text-field fn__block"
+                                type="text"
+                                placeholder="auto"
+                                bind:value={bionicConfig.fontFamily}
+                                on:change={() => saveBionicConfig({ ...bionicConfig })}
+                            />
+                        </div>
 
-                <div class="ll-settings__field">
-                    <label class="ll-settings__label" for="ll-bionic-bold-ratio">
-                        词首加粗比例
-                        <span class="ll-settings__hint-inline">建议 0.3 ~ 0.5</span>
-                    </label>
-                    <input
-                        id="ll-bionic-bold-ratio"
-                        class="b3-text-field"
-                        type="number"
-                        min="0.1"
-                        max="0.9"
-                        step="0.05"
-                        bind:value={bionicConfig.boldRatio}
-                        on:change={() => saveBionicConfig({ ...bionicConfig })}
-                    />
-                </div>
+                        <div class="ll-settings__field">
+                            <label class="ll-settings__label" for="ll-bionic-font-size">
+                                字号
+                            </label>
+                            <input
+                                id="ll-bionic-font-size"
+                                class="b3-text-field"
+                                type="number"
+                                min="12"
+                                max="32"
+                                step="1"
+                                bind:value={bionicConfig.fontSize}
+                                on:change={() => saveBionicConfig({ ...bionicConfig })}
+                            />
+                        </div>
+
+                        <div class="ll-settings__field">
+                            <label class="ll-settings__label" for="ll-bionic-bold-ratio">
+                                词首加粗比例
+                                <span class="ll-settings__hint-inline">建议 0.3 ~ 0.5</span>
+                            </label>
+                            <input
+                                id="ll-bionic-bold-ratio"
+                                class="b3-text-field"
+                                type="number"
+                                min="0.1"
+                                max="0.9"
+                                step="0.05"
+                                bind:value={bionicConfig.boldRatio}
+                                on:change={() => saveBionicConfig({ ...bionicConfig })}
+                            />
+                        </div>
+                    </div>
+                {/if}
             </div>
         {:else if activeSection === "debug"}
             <div class="ll-settings__section">
@@ -308,6 +360,10 @@
                 margin: 0 0 12px;
                 font-size: 16px;
             }
+        }
+
+        &__section-block {
+            padding-top: 4px;
         }
 
         &__hint {
@@ -415,7 +471,11 @@
                 color: var(--b3-theme-on-surface);
             }
 
-            &:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+            &:last-child {
+                border-bottom: none;
+                margin-bottom: 0;
+                padding-bottom: 0;
+            }
         }
     }
 </style>

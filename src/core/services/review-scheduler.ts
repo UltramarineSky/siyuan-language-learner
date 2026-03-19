@@ -7,6 +7,7 @@
 
 import { type Term, TermStatus, isLearning } from "@/core/models/term";
 import { termRepository } from "@/adapters/repositories/term-repository";
+import { protyleHighlighter } from "@/adapters/protyle-highlight";
 
 /** 复习评分 */
 export enum ReviewRating {
@@ -121,6 +122,11 @@ export class ReviewScheduler {
         this.updateStatusFromRating(term, rating);
 
         await termRepository.saveTerm(term);
+
+        if (term.textLc) {
+            protyleHighlighter.updateTermStatus(term.textLc, term.status);
+        }
+
         return term;
     }
 
